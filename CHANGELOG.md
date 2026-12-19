@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.2.0 - 2026-12-19
+
+- Fix TypeScript declaration resolution under `node16`, `nodenext`, and `bundler` `moduleResolution` by adding `"types": "./dotenv-extended.d.ts"` first in `exports["."]` (fixes #76)
+- Update `dotenv-extended.d.ts` with `config` export, generic `<T>` support on `load()`/`config()`, default export declaration, and JSDoc fixes
+- Add zero-dependency schema-to-`.d.ts` generator via CLI:
+    - `--generate-types` writes `NodeJS.ProcessEnv` declarations to stdout
+    - `--generate-types=<output-path>` writes declarations to a file (creating parent directories if needed)
+    - Supports `--schema` and `--schemaExtends` layering, non-identifier keys, and regex JSDoc comments
+- Extend runtime compatibility to Node `>=18` (compiled with `tsup --target node18`) while running full CI dev checks on Node `22`, `24`, and `26` plus runtime smoke tests on Node `18` and `20`
+- Fix `dotenv_config_*` preload argument normalization and primitive coercion in `src/config.js`
+- Fix Node 24 `DEP0190` deprecation warning when spawning CLI commands by escaping shell arguments into a single command string
+- Validate `--print=<format>` (exit `1` on unknown format), quote special values in `--print=dotenv` output, guard signal forwarding, and normalize exit codes
+- Tighten `parsePrimitive` to strip only matching surrounding quotes and preserve caught error `cause` in `loadEnvironmentFile`
+- Modernize `src/index.js` style and export shared helpers (`normalizeLayeredFiles`, `loadLayeredFiles`, `loadSchema`, `DEFAULT_OPTIONS`, `resolveOptions`)
+- Upgrade all devDependencies (`@eslint/js@^10.0.1`, `eslint@^10.17.0`, `globals@^17.15.0`, `prettier@^3.10.3`, `tsup@^9.0.0`, `typescript@^7.1.2`, `vitest@^5.1.2`, `@vitest/coverage-v8@^5.1.2`) and clear all `npm audit` vulnerabilities (keeping `dotenv` at `^16.6.1`)
+- Add `typecheck` script to `npm run check`, add `master` to GitHub Actions triggers, rename `vitest.config.js` to `vitest.config.mjs`, and remove obsolete `.travis.yml`
+- Update `README.md` to align with actual behavior, examples, CLI flags, and supported Node versions
+
 ## 3.1.0 - 2026-02-13
 
 - Add layered env file support for `path` and `defaults`:
