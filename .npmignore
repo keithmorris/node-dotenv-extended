@@ -7,4 +7,3 @@ test
 .prettierrc.json
 eslint.config.cjs
 .gitignore
-.travis.yml

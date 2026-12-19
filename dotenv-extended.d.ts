@@ -8,13 +8,13 @@ export interface IEnvironmentMap {
 }
 
 /**
- * DotenvExtended options for load().
+ * DotenvExtended options for load() and config().
  */
 export interface IDotenvExtendedOptions {
     /**
      * Sets the encoding of the .env files.
      *
-     * @default 'utf-8'
+     * @default 'utf8'
      */
     encoding?: string;
 
@@ -81,7 +81,7 @@ export interface IDotenvExtendedOptions {
 
     /**
      * Causes the library to throw when a configured dotenv file path cannot be found.
-     * Applies to `path`, `defaults`, and `schema` when they are loaded.
+     * Applies to `path`, `defaults`, `schema`, and `schemaExtends` when they are loaded.
      *
      * @default false
      */
@@ -112,7 +112,7 @@ export interface IDotenvExtendedOptions {
     assignToProcessEnv?: boolean;
 
     /**
-     * By defaut, dotenv-entended will not overwrite any varibles that are already set in the process.env object.
+     * By default, dotenv-extended will not overwrite any variables that are already set in the process.env object.
      * If you would like to enable overwriting any already existing values, set this value to true.
      *
      * @default false
@@ -127,4 +127,23 @@ export { parse } from 'dotenv';
  *
  * @param options
  */
-export function load(options?: IDotenvExtendedOptions): IEnvironmentMap;
+export function load<T extends IEnvironmentMap = IEnvironmentMap>(
+    options?: IDotenvExtendedOptions
+): T;
+
+/**
+ * Alias for load(). Loads the dotenv files, .env, .env.defaults and .env.schema.
+ *
+ * @param options
+ */
+export function config<T extends IEnvironmentMap = IEnvironmentMap>(
+    options?: IDotenvExtendedOptions
+): T;
+
+declare const dotenvExtended: {
+    parse: typeof import('dotenv').parse;
+    config: typeof config;
+    load: typeof load;
+};
+
+export default dotenvExtended;

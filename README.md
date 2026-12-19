@@ -4,17 +4,21 @@ Extended `.env` loading with defaults and schema validation.
 
 ## Supported Node Versions
 
-- Node `20.x`
-- Node `22.x`
-- Node `24.x`
+Runtime compatibility targets Node `>=18` (compiled to `node18` CJS output). Active CI verification runs full lint, format, typecheck, build, and test checks on Node `22.x`, `24.x`, and `26.x`, plus runtime smoke tests on Node `18.x` and `20.x`.
 
-I've been a big fan of the [dotenv] for a quite some time (in fact, this library uses [dotenv] under the hood for the `.env` file parsing). However, while working on some bigger projects, we realized that the managing of the `.env` files became a bit of a chore. As the files changed in the development environments, it became a tedious manual process to compare and figure out what needed to be added or removed in the other environments.
+- Node `18.x` (runtime supported; EOL upstream)
+- Node `20.x` (runtime supported; EOL upstream)
+- Node `22.x` (Maintenance LTS)
+- Node `24.x` (Maintenance LTS)
+- Node `26.x` (Active LTS)
+
+I've been a big fan of [dotenv] for quite some time (in fact, this library uses [dotenv] under the hood for the `.env` file parsing). However, while working on some bigger projects, we realized that the managing of the `.env` files became a bit of a chore. As the files changed in the development environments, it became a tedious manual process to compare and figure out what needed to be added or removed in the other environments.
 
 This library solves some of these issues by introducing the concept of 3 files which are used together to provide environment-specific variables, default values and a validation schema:
 
 ### `.env`
 
-The environment specific file (not committed to source control). This file will have sensitive information such as usernames, passwords, api keys, etc. These would be specific to each environment and should not be committed to source control. The format is a series of key-value pairs. Any line starting with `#` or `;` are commented out and ignored.
+The environment specific file (not committed to source control). This file will have sensitive information such as usernames, passwords, api keys, etc. These would be specific to each environment and should not be committed to source control. The format is a series of key-value pairs. Comments use `#` (inline `;` characters are preserved as part of the value by `dotenv`).
 
 ```
 # .env file
@@ -26,7 +30,7 @@ MONGO_PASS=dbpassword!
 
 ### `.env.defaults`
 
-Common configuration defaults across all environments (commited to source control). This contains overall app configuration values that would be common across environments. The `.env.defaults` file is loaded first and then the `.env` file is loaded and will overwrite any values from the `.env.defaults` file. Format is identical to the `.env` file.
+Common configuration defaults across all environments (committed to source control). This contains overall app configuration values that would be common across environments. The `.env.defaults` file is loaded first and then the `.env` file is loaded and will overwrite any values from the `.env.defaults` file. Format is identical to the `.env` file.
 
 ### `.env.schema`
 
@@ -57,7 +61,7 @@ npm i --save dotenv-extended
 npm run check
 ```
 
-`npm run check` runs linting, formatting checks, and tests.
+`npm run check` runs linting, formatting checks, TypeScript declaration typechecking, and tests.
 
 Use individual commands only when needed:
 
@@ -65,6 +69,7 @@ Use individual commands only when needed:
 npm run build
 npm run lint
 npm run format
+npm run typecheck
 npm run test:unit
 npm test
 ```
@@ -141,13 +146,13 @@ Now call your shell scripts through `dee` (this uses the defaults):
 dee ./myshellscript.sh --whatever-flags-my-script-takes
 ```
 
-Configure `dee` (or `dotenv-extended`) by passing any of the dotenv-extended options before your command. Preceed each option with two dashes `--`:
+Configure `dee` (or `dotenv-extended`) by passing any of the dotenv-extended options before your command. Precede each option with two dashes `--`:
 
 ```bash
 dee --path=/path/to/.env --defaults=/path/to/.env.defaults --errorOnMissing=true ./myshellscript.sh --whatever-flags-my-script-takes
 ```
 
-`--path` and `--defaults` also support comma-separated layered files:
+`--path`, `--defaults`, and `--schemaExtends` also support comma-separated layered files:
 
 ```bash
 dee \
@@ -164,9 +169,19 @@ dee --print=dotenv
 ```
 
 - `--print` outputs JSON
-- `--print=dotenv` outputs `KEY=value` lines
+- `--print=dotenv` outputs `KEY=value` lines (quoting values containing whitespace, quotes, `#`, or `=`)
 
-The following are the flags you can pass to the `dotenv-extended` cli with their default values. these options detailed later in this document:
+You can also generate TypeScript `NodeJS.ProcessEnv` declarations directly from `.env.schema` (and optional `--schemaExtends` layers):
+
+```bash
+dee --generate-types
+dee --generate-types=types/env.d.ts --schema=./.env.schema --schemaExtends=./.env.prod.schema
+```
+
+- `--generate-types` writes declarations to stdout
+- `--generate-types=<path>` writes declarations to the specified file (creating parent directories if needed)
+
+The following are the flags you can pass to the `dotenv-extended` CLI with their default values (detailed later in this document):
 
 ```bash
 --encoding=utf8
@@ -174,12 +189,17 @@ The following are the flags you can pass to the `dotenv-extended` cli with their
 --path=.env
 --defaults=.env.defaults
 --schema=.env.schema
+--schemaExtends=           # or --schema-extends=
 --errorOnMissing=false     # or --error-on-missing=false
 --errorOnExtra=false       # or --error-on-extra=false
 --errorOnRegex=false       # or --error-on-regex=false
+--errorOnMissingFiles=false # or --error-on-missing-files=false
 --includeProcessEnv=false  # or --include-process-env=false
+--returnSchemaOnly=false   # or --return-schema-only=false
 --assignToProcessEnv=true  # or --assign-to-process-env=true
---overrideProcessEnv=false # or --override-process-env=true
+--overrideProcessEnv=false # or --override-process-env=false
+--print                    # or --print=json | --print=dotenv
+--generate-types           # or --generate-types=<output-path>
 ```
 
 ## Options
@@ -205,7 +225,7 @@ require('dotenv-extended').load({
 });
 ```
 
-### Configure via Environment Variables (New in 2.8.0)
+### Configure via Environment Variables
 
 You may also set the configuration values via environment variables loaded from `process.env` shown below with defaults:
 
@@ -240,7 +260,7 @@ Sets the encoding of the `.env` files
 
 ### silent (_default: true_)
 
-Sets whether a log message is shown when missing the `.env` or `.env.defaults` files.
+Sets whether a log message is shown when missing `.env`, `.env.defaults`, `.env.schema`, or `schemaExtends` files.
 
 ### path (_default: .env_)
 
@@ -295,15 +315,15 @@ Causes the library to throw a `REGEX MISMATCH` error listing all of the invalid 
 
 ### errorOnMissingFiles (_default: false_)
 
-Causes the library to throw a `MISSING CONFIG FILE` error when configured dotenv files cannot be found. This applies to `path`, `defaults`, and `schema` when they are loaded.
+Causes the library to throw a `MISSING CONFIG FILE` error when configured dotenv files cannot be found. This applies to `path`, `defaults`, `schema`, and `schemaExtends` when they are loaded (note that `schema` and `schemaExtends` are only loaded when `errorOnMissing`, `errorOnExtra`, `errorOnRegex`, or `returnSchemaOnly` is `true`, or when running `--generate-types`).
 
 ### includeProcessEnv (_default: false_)
 
-Causes the library add process.env variables to error checking. The variables in process.env overrides the variables in .env and .env.defaults while checking
+Causes the library to add `process.env` variables to error checking (overriding values from `.env` and `.env.defaults` during checks). When `overrideProcessEnv` is `false`, defined `process.env` keys are also merged into the returned object; combine with `returnSchemaOnly: true` if you only want schema-defined keys returned.
 
 ### returnSchemaOnly (_default: false_)
 
-Causes the returned object to include only variables present in `.env.schema`. This is useful when using `includeProcessEnv` for validation but you only want schema-defined keys in the final result.
+Causes the returned object to include only variables present in `.env.schema` (and `schemaExtends`). This is useful when using `includeProcessEnv` for validation but you only want schema-defined keys in the final result.
 
 ### assignToProcessEnv (_default: true_)
 
@@ -311,7 +331,7 @@ Sets whether the loaded values are assigned to the `process.env` object. If this
 
 ### overrideProcessEnv (_default: false_)
 
-By defaut, `dotenv-entended` will not overwrite any varibles that are already set in the `process.env` object. If you would like to enable overwriting any already existing values, set this value to `true`.
+By default, `dotenv-extended` will not overwrite any variables that are already set in the `process.env` object. If you would like to enable overwriting any already existing values, set this value to `true`.
 
 ### Layered File Precedence
 
@@ -358,8 +378,8 @@ DB_DATABASE=MyAppDB
 
 ```
 # .env.schema
-DB_HOST=[a-z]+
-DB_USER=[a-z]+
+DB_HOST=^[a-z]+$
+DB_USER=^[a-z]+$
 DB_PASS=
 DB_DATABASE=
 API_KEY=
@@ -370,11 +390,11 @@ API_KEY=
 ```javascript
 const myConfig = require('dotenv-extended').load();
 
-(myConfig.DB_HOST === process.env.DB_HOST) === 'localhost';
-(myConfig.DB_USER === process.env.DB_USER) === 'databaseuser-local';
-(myConfig.DB_PASS === process.env.DB_PASS) === 'localhost';
-(myConfig.DB_DATABASE === process.env.DB_DATABASE) === 'MyAppDB';
-(myConfig.SHARE_URL === process.env.SHARE_URL) === 'http://www.example.com';
+// myConfig.DB_HOST === process.env.DB_HOST === 'localhost'
+// myConfig.DB_USER === process.env.DB_USER === 'databaseuser-local'
+// myConfig.DB_PASS === process.env.DB_PASS === 'databasepw!'
+// myConfig.DB_DATABASE === process.env.DB_DATABASE === 'MyAppDB'
+// myConfig.SHARE_URL === process.env.SHARE_URL === 'http://www.example.com'
 ```
 
 ### Load files with `errorOnMissing`
@@ -415,7 +435,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ### Migrating from legacy 2.x tooling
 
-- Node `>=20` is now required.
+- Runtime compatibility now targets Node `>=18` (with full CI dev checks running on Node `22+`).
 - Build/test tooling no longer uses `gulp`, Babel, `esm`, or Mocha/NYC.
 - The project now uses:
     - `tsup` for build output in `lib/`

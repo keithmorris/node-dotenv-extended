@@ -11,10 +11,13 @@ export const parsePrimitive = (value) => {
         return value;
     }
 
-    let normalized = value
-        .trim()
-        .replace(/(^"|"$)|(^'|'$)/g, '')
-        .toLowerCase();
+    const trimmed = value.trim();
+    const unquoted =
+        (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+        (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+            ? trimmed.slice(1, -1)
+            : trimmed;
+    const normalized = unquoted.toLowerCase();
 
     if (normalized === '' || normalized === 'undefined') {
         return undefined;
