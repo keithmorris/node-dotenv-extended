@@ -46,6 +46,7 @@ jobs:
                       config.js
                       dotenv-extended.d.ts
                       package.json
+                      node_modules/dotenv/
 
     runtime-smoke-test:
         needs: test
@@ -70,9 +71,6 @@ jobs:
               uses: actions/download-artifact@v4
               with:
                   name: dist-artifacts
-
-            - name: Install runtime dependency only
-              run: npm install --omit=dev --no-package-lock
 
             - name: Smoke test CJS, preload, and CLI entrypoints
               run: |
