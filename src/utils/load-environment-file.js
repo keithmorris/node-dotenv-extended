@@ -1,4 +1,4 @@
-import fs from 'fs';
+import fs from 'node:fs';
 import dotenv from 'dotenv';
 
 export const loadEnvironmentFile = (path, encoding, silent, errorOnMissingFiles = false) => {
@@ -7,7 +7,7 @@ export const loadEnvironmentFile = (path, encoding, silent, errorOnMissingFiles 
         return dotenv.parse(data);
     } catch (err) {
         if (errorOnMissingFiles && err && err.code === 'ENOENT') {
-            throw new Error(`MISSING CONFIG FILE: ${path}`);
+            throw new Error(`MISSING CONFIG FILE: ${path}`, { cause: err });
         }
         if (!silent) {
             console.error(err.message);

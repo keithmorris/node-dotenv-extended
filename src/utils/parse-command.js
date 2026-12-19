@@ -6,6 +6,7 @@ import normalizeOptionKey from './normalize-option-key';
 
 const dotEnvFlagRegex = /^--(.+)=(.+)/;
 const dotEnvBooleanFlagRegex = /^--(.+)$/;
+const BOOLEAN_FLAGS = new Set(['print', 'generateTypes']);
 
 /**
  * First parses config variables for dotenv-extended then selects the next item as the command and everything after that
@@ -26,8 +27,11 @@ export const parseCommand = (args) => {
         }
 
         const booleanFlagMatch = dotEnvBooleanFlagRegex.exec(args[i]);
-        if (booleanFlagMatch && normalizeOptionKey(booleanFlagMatch[1]) === 'print') {
-            config.print = true;
+        const normalizedBooleanFlag = booleanFlagMatch
+            ? normalizeOptionKey(booleanFlagMatch[1])
+            : '';
+        if (BOOLEAN_FLAGS.has(normalizedBooleanFlag)) {
+            config[normalizedBooleanFlag] = true;
         } else {
             // No more env setters, the rest of the line must be the command and args
             command = args[i];

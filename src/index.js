@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 import getConfigFromEnv from './utils/config-from-env';
 import loadEnvironmentFile from './utils/load-environment-file';
 
-const normalizeLayeredFiles = (value) => {
+export const normalizeLayeredFiles = (value) => {
     if (!value) {
         return [];
     }
@@ -24,130 +24,131 @@ const normalizeLayeredFiles = (value) => {
     return [];
 };
 
-const loadLayeredFiles = (files, options) =>
-    normalizeLayeredFiles(files).reduce((acc, filePath) => {
-        const fileData = loadEnvironmentFile(
-            filePath,
-            options.encoding,
-            options.silent,
-            options.errorOnMissingFiles
-        );
-        return Object.assign(acc, fileData);
-    }, {});
+export const loadLayeredFiles = (files, options) =>
+    normalizeLayeredFiles(files).reduce(
+        (acc, filePath) => ({
+            ...acc,
+            ...loadEnvironmentFile(
+                filePath,
+                options.encoding,
+                options.silent,
+                options.errorOnMissingFiles
+            ),
+        }),
+        {}
+    );
+
+export const loadSchema = (options) => {
+    const baseSchema = loadEnvironmentFile(
+        options.schema,
+        options.encoding,
+        options.silent,
+        options.errorOnMissingFiles
+    );
+    const extendedSchema = loadLayeredFiles(options.schemaExtends, options);
+    return { ...baseSchema, ...extendedSchema };
+};
+
+export const DEFAULT_OPTIONS = {
+    encoding: 'utf8',
+    silent: true,
+    path: '.env',
+    defaults: '.env.defaults',
+    schema: '.env.schema',
+    schemaExtends: undefined,
+    errorOnMissing: false,
+    errorOnExtra: false,
+    errorOnRegex: false,
+    errorOnMissingFiles: false,
+    returnSchemaOnly: false,
+    includeProcessEnv: false,
+    assignToProcessEnv: true,
+    overrideProcessEnv: false,
+};
+
+export const resolveOptions = (options) => ({
+    ...DEFAULT_OPTIONS,
+    ...getConfigFromEnv(process.env),
+    ...options,
+});
 
 export const parse = dotenv.parse.bind(dotenv);
+
 export const config = (options) => {
-    let defaultsData,
-        environmentData,
-        defaultOptions = {
-            encoding: 'utf8',
-            silent: true,
-            path: '.env',
-            defaults: '.env.defaults',
-            schema: '.env.schema',
-            schemaExtends: undefined,
-            errorOnMissing: false,
-            errorOnExtra: false,
-            errorOnRegex: false,
-            errorOnMissingFiles: false,
-            returnSchemaOnly: false,
-            includeProcessEnv: false,
-            assignToProcessEnv: true,
-            overrideProcessEnv: false,
-        },
-        processEnvOptions = getConfigFromEnv(process.env);
+    const resolvedOptions = resolveOptions(options);
 
-    options = Object.assign({}, defaultOptions, processEnvOptions, options);
+    const defaultsData = loadLayeredFiles(resolvedOptions.defaults, resolvedOptions);
+    const environmentData = loadLayeredFiles(resolvedOptions.path, resolvedOptions);
 
-    defaultsData = loadLayeredFiles(options.defaults, options);
-    environmentData = loadLayeredFiles(options.path, options);
-
-    let configData = Object.assign({}, defaultsData, environmentData);
-    const config = options.includeProcessEnv
-        ? Object.assign({}, configData, process.env)
+    let configData = { ...defaultsData, ...environmentData };
+    const effectiveConfig = resolvedOptions.includeProcessEnv
+        ? { ...configData, ...process.env }
         : configData;
     const configOnlyKeys = Object.keys(configData);
-    const configKeys = Object.keys(config);
+    const configKeys = Object.keys(effectiveConfig);
+    const configKeySet = new Set(configKeys);
 
     let schemaKeys = null;
 
     if (
-        options.errorOnMissing ||
-        options.errorOnExtra ||
-        options.errorOnRegex ||
-        options.returnSchemaOnly
+        resolvedOptions.errorOnMissing ||
+        resolvedOptions.errorOnExtra ||
+        resolvedOptions.errorOnRegex ||
+        resolvedOptions.returnSchemaOnly
     ) {
-        const baseSchema = loadEnvironmentFile(
-            options.schema,
-            options.encoding,
-            options.silent,
-            options.errorOnMissingFiles
-        );
-        const schema = normalizeLayeredFiles(options.schemaExtends).reduce(
-            (acc, schemaPath) => {
-                const schemaLayer = loadEnvironmentFile(
-                    schemaPath,
-                    options.encoding,
-                    options.silent,
-                    options.errorOnMissingFiles
-                );
-                return Object.assign(acc, schemaLayer);
-            },
-            Object.assign({}, baseSchema)
-        );
+        const schema = loadSchema(resolvedOptions);
         schemaKeys = Object.keys(schema);
+        const schemaKeySet = new Set(schemaKeys);
 
-        let missingKeys = schemaKeys.filter(function (key) {
-            return configKeys.indexOf(key) < 0;
-        });
-        let extraKeys = configOnlyKeys.filter(function (key) {
-            return schemaKeys.indexOf(key) < 0;
-        });
-        if (options.errorOnMissing && missingKeys.length) {
-            throw new Error('MISSING CONFIG VALUES: ' + missingKeys.join(', '));
+        const missingKeys = schemaKeys.filter((key) => !configKeySet.has(key));
+        const extraKeys = configOnlyKeys.filter((key) => !schemaKeySet.has(key));
+
+        if (resolvedOptions.errorOnMissing && missingKeys.length) {
+            throw new Error(`MISSING CONFIG VALUES: ${missingKeys.join(', ')}`);
         }
 
-        if (options.errorOnExtra && extraKeys.length) {
-            throw new Error('EXTRA CONFIG VALUES: ' + extraKeys.join(', '));
+        if (resolvedOptions.errorOnExtra && extraKeys.length) {
+            throw new Error(`EXTRA CONFIG VALUES: ${extraKeys.join(', ')}`);
         }
 
-        if (options.errorOnRegex) {
-            const regexMismatchKeys = schemaKeys.filter(function (key) {
-                if (schema[key]) {
-                    return !new RegExp(schema[key]).test(
-                        typeof config[key] === 'string' ? config[key] : ''
-                    );
-                }
-            });
+        if (resolvedOptions.errorOnRegex) {
+            const regexMismatchKeys = schemaKeys.filter(
+                (key) =>
+                    Boolean(schema[key]) &&
+                    !new RegExp(schema[key]).test(
+                        typeof effectiveConfig[key] === 'string' ? effectiveConfig[key] : ''
+                    )
+            );
 
             if (regexMismatchKeys.length) {
-                throw new Error('REGEX MISMATCH: ' + regexMismatchKeys.join(', '));
+                throw new Error(`REGEX MISMATCH: ${regexMismatchKeys.join(', ')}`);
             }
         }
     }
 
-    // the returned configData object should include process.env that override
-    if (options.includeProcessEnv && !options.overrideProcessEnv) {
-        for (let i = 0; i < configKeys.length; i++) {
-            if (typeof process.env[configKeys[i]] !== 'undefined')
-                configData[configKeys[i]] = process.env[configKeys[i]];
+    // the returned configData object should include process.env values that override
+    if (resolvedOptions.includeProcessEnv && !resolvedOptions.overrideProcessEnv) {
+        for (const key of configKeys) {
+            if (typeof process.env[key] !== 'undefined') {
+                configData[key] = process.env[key];
+            }
         }
     }
 
-    if (options.returnSchemaOnly && schemaKeys) {
+    if (resolvedOptions.returnSchemaOnly && schemaKeys) {
         configData = schemaKeys.reduce((acc, key) => {
-            if (typeof config[key] !== 'undefined') {
-                acc[key] = config[key];
+            if (typeof effectiveConfig[key] !== 'undefined') {
+                acc[key] = effectiveConfig[key];
             }
             return acc;
         }, {});
     }
 
-    if (options.assignToProcessEnv) {
-        if (options.overrideProcessEnv) {
+    if (resolvedOptions.assignToProcessEnv) {
+        if (resolvedOptions.overrideProcessEnv) {
             Object.assign(process.env, configData);
         } else {
-            const tmp = Object.assign({}, configData, process.env);
+            const tmp = { ...configData, ...process.env };
             Object.assign(process.env, tmp);
         }
     }

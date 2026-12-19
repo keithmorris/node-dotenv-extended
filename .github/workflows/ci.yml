@@ -3,7 +3,7 @@ name: CI
 on:
     push:
         branches:
-            - main
+            - master
             - develop
             - 'feature/**'
     pull_request:
@@ -15,7 +15,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                node-version: [20, 22, 24]
+                node-version: [22, 24, 26]
 
         steps:
             - name: Checkout
@@ -30,8 +30,53 @@ jobs:
             - name: Install dependencies
               run: npm ci
 
-            - name: Run lint, format check, and tests
+            - name: Run lint, format check, typecheck, and tests
               run: npm run check
 
             - name: Verify build
               run: npm run build
+
+            - name: Upload built package artifacts
+              if: matrix.node-version == 24
+              uses: actions/upload-artifact@v4
+              with:
+                  name: dist-artifacts
+                  path: |
+                      lib/
+                      config.js
+                      dotenv-extended.d.ts
+                      package.json
+
+    runtime-smoke-test:
+        needs: test
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                node-version: [18, 20]
+
+        steps:
+            - name: Checkout test fixtures
+              uses: actions/checkout@v4
+              with:
+                  sparse-checkout: test
+
+            - name: Setup Node
+              uses: actions/setup-node@v4
+              with:
+                  node-version: ${{ matrix.node-version }}
+
+            - name: Download built package artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  name: dist-artifacts
+
+            - name: Install runtime dependency only
+              run: npm install --omit=dev --no-package-lock
+
+            - name: Smoke test CJS, preload, and CLI entrypoints
+              run: |
+                  node -e "const d = require('./lib/index.js'); const cfg = d.load({ path: 'test/.env.override', defaults: 'test/.env.defaults.example', schema: 'test/.env.schema.example', errorOnMissing: true, errorOnExtra: true, assignToProcessEnv: false }); if (cfg.TEST_ONE !== 'one overridden') throw new Error('Unexpected TEST_ONE');"
+                  node -r ./config.js -e "if (process.env.TEST_ONE !== 'one overridden') throw new Error('Preload failed');" dotenv_config_path=test/.env.override dotenv_config_defaults=test/.env.defaults.example
+                  node ./lib/bin/cli.js --print --path=test/.env.override --defaults=test/.env.defaults.example | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (d.TEST_ONE !== 'one overridden') throw new Error('CLI --print failed');"
+                  node ./lib/bin/cli.js --generate-types --schema=test/.env.schema.example | grep -q "TEST_ONE: string;"

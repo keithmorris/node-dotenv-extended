@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import dotenvex from '../src/index';
 import * as cli from '../src/bin/index';
 import getConfigFromEnv from '../src/utils/config-from-env';
+import generateTypesFromSchema from '../src/utils/generate-types';
 import normalizeOptionKey from '../src/utils/normalize-option-key';
 import parseCommand from '../src/utils/parse-command';
 import parsePrimitive from '../src/utils/parse-primitive';
@@ -503,8 +504,42 @@ describe('supporting parser utilities', () => {
         expect(parsePrimitive('0')).toBe(false);
         expect(parsePrimitive('12.5')).toBe(12.5);
         expect(parsePrimitive('some-string')).toBe('some-string');
+        expect(parsePrimitive('"mismatched')).toBe('"mismatched');
+        expect(parsePrimitive('\'mismatched"')).toBe('\'mismatched"');
         const obj = { x: 1 };
         expect(parsePrimitive(obj)).toBe(obj);
+    });
+
+    it('generateTypesFromSchema emits deterministic NodeJS.ProcessEnv declarations', () => {
+        const output = generateTypesFromSchema({
+            TEST_TWO: '[a-z]+',
+            TEST_ONE: '',
+            'INVALID-KEY': 'foo*/bar',
+        });
+
+        expect(output).toContain('declare global {');
+        expect(output).toContain('interface ProcessEnv {');
+        expect(output).toContain('/** Pattern: foo*\\/bar */');
+        expect(output).toContain('"INVALID-KEY": string;');
+        expect(output).toContain('TEST_ONE: string;');
+        expect(output).toContain('/** Pattern: [a-z]+ */');
+        expect(output).toContain('TEST_TWO: string;');
+        expect(output.indexOf('TEST_ONE')).toBeLessThan(output.indexOf('TEST_TWO'));
+    });
+
+    it('generateTypesFromSchema handles empty schema', () => {
+        const output = generateTypesFromSchema();
+        expect(output).toContain('interface ProcessEnv {');
+        expect(output).not.toContain('Pattern:');
+    });
+
+    it('parseCommand supports standalone --generate-types and --generate-types=<path>', () => {
+        expect(parseCommand(['--generate-types'])).toEqual([{ generateTypes: true }, null, []]);
+        expect(parseCommand(['--generate-types=types/env.d.ts'])).toEqual([
+            { generateTypes: 'types/env.d.ts' },
+            null,
+            [],
+        ]);
     });
 
     it('normalizeOptionKey handles snake, kebab, uppercase, camel, and empty inputs', () => {
@@ -541,14 +576,21 @@ describe('CLI execution behavior', () => {
         });
 
         expect(proc).toBeTruthy();
-        expect(spawnCommandFn).toHaveBeenCalledWith('echo', ['hello'], {
+        expect(spawnCommandFn).toHaveBeenCalledWith('echo hello', {
             stdio: 'inherit',
             shell: true,
             env: process.env,
         });
         expect(process.env.TEST_ONE).toBe('one overridden');
         expect(processOn).toHaveBeenCalledTimes(4);
-        expect(on).toHaveBeenCalledWith('exit', processExit);
+        expect(on).toHaveBeenCalledWith('exit', expect.any(Function));
+        const exitHandler = on.mock.calls[0][1];
+        exitHandler(0, null);
+        expect(processExit).toHaveBeenCalledWith(0);
+        exitHandler(null, 'SIGTERM');
+        expect(processExit).toHaveBeenCalledWith(1);
+        exitHandler(null, null);
+        expect(processExit).toHaveBeenCalledWith(0);
 
         signalHandlers.SIGTERM();
         signalHandlers.SIGINT();
@@ -558,6 +600,29 @@ describe('CLI execution behavior', () => {
         expect(kill).toHaveBeenCalledWith('SIGINT');
         expect(kill).toHaveBeenCalledWith('SIGBREAK');
         expect(kill).toHaveBeenCalledWith('SIGHUP');
+    });
+
+    it('handles throwing kill calls and escapes shell arguments safely', () => {
+        const kill = vi.fn(() => {
+            throw new Error('ESRCH');
+        });
+        const on = vi.fn();
+        const spawnCommandFn = vi.fn().mockReturnValue({ kill, on });
+        const signalHandlers = {};
+        const processOn = vi.fn((signal, handler) => {
+            signalHandlers[signal] = handler;
+        });
+
+        cli.loadAndExecute(['echo', 'hello world', "it's"], {
+            spawnCommandFn,
+            processOn,
+            processExit: vi.fn(),
+        });
+
+        const spawnedCmd = spawnCommandFn.mock.calls[0][0];
+        expect(spawnedCmd).toContain('echo');
+        expect(spawnedCmd).not.toBe("echo hello world it's");
+        expect(() => signalHandlers.SIGTERM()).not.toThrow();
     });
 
     it('returns undefined when no command is provided', () => {
@@ -609,9 +674,72 @@ describe('CLI execution behavior', () => {
         });
         expect(writeStdoutFn).toHaveBeenCalledTimes(1);
         const output = writeStdoutFn.mock.calls[0][0];
-        expect(output).toContain('TEST_ONE=one overridden');
+        expect(output).toContain('TEST_ONE="one overridden"');
         expect(output).toContain('TEST_TWO=two');
         expect(output).toContain('TEST_THREE=three');
+    });
+
+    it('errors on unsupported --print format', () => {
+        const writeStderrFn = vi.fn();
+        const processExit = vi.fn();
+        const result = cli.loadAndExecute(['--print=yaml'], { writeStderrFn, processExit });
+
+        expect(result).toBeUndefined();
+        expect(processExit).toHaveBeenCalledWith(1);
+        expect(writeStderrFn).toHaveBeenCalledWith(
+            expect.stringContaining('unsupported --print format')
+        );
+    });
+
+    it('prints generated TypeScript declarations when --generate-types is set', () => {
+        const writeStdoutFn = vi.fn();
+        const result = cli.loadAndExecute(
+            [
+                '--generate-types',
+                `--schema=${fixture('.env.schema.example')}`,
+                `--schemaExtends=${fixture('.env.schema.extend-four')}`,
+            ],
+            { writeStdoutFn }
+        );
+
+        expect(writeStdoutFn).toHaveBeenCalledTimes(1);
+        expect(result).toContain('TEST_ONE: string;');
+        expect(result).toContain('TEST_FOUR: string;');
+    });
+
+    it('writes generated TypeScript declarations to a file when --generate-types=<path> is set', () => {
+        const writeFileFn = vi.fn();
+        const result = cli.loadAndExecute(
+            ['--generate-types=types/env.d.ts', `--schema=${fixture('.env.schema.example')}`],
+            { writeFileFn }
+        );
+
+        expect(writeFileFn).toHaveBeenCalledWith('types/env.d.ts', result);
+        expect(result).toContain('interface ProcessEnv {');
+    });
+
+    it('errors when --generate-types is combined with --print or a command', () => {
+        const writeStderrFn = vi.fn();
+        const processExit = vi.fn();
+        const spawnCommandFn = vi.fn();
+
+        expect(
+            cli.loadAndExecute(['--generate-types', '--print'], {
+                writeStderrFn,
+                processExit,
+                spawnCommandFn,
+            })
+        ).toBeUndefined();
+        expect(
+            cli.loadAndExecute(['--generate-types', 'echo', 'hi'], {
+                writeStderrFn,
+                processExit,
+                spawnCommandFn,
+            })
+        ).toBeUndefined();
+        expect(spawnCommandFn).not.toHaveBeenCalled();
+        expect(processExit).toHaveBeenCalledTimes(2);
+        expect(writeStderrFn).toHaveBeenCalledTimes(2);
     });
 
     it('errors when --print is combined with command execution', () => {

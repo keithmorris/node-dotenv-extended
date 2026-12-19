@@ -1,4 +1,6 @@
 import { config } from './index';
+import normalizeOptionKey from './utils/normalize-option-key';
+import parsePrimitive from './utils/parse-primitive';
 
 const reduceArguments = (prev, curr) => {
     const matches = curr.match(/^dotenv_config_(.+)=(.+)/);
@@ -7,7 +9,7 @@ const reduceArguments = (prev, curr) => {
 
 const expandKeyValFromMatches = ([, key, value], prev) => ({
     ...prev,
-    [key]: value,
+    [normalizeOptionKey(key)]: parsePrimitive(value),
 });
 
 const hasMatches = (matches) => matches && matches.length >= 3;

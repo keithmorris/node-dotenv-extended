@@ -6,8 +6,8 @@ afterEach(() => {
     process.argv = originalArgv.slice();
     vi.restoreAllMocks();
     vi.resetModules();
-    vi.unmock('../src/index');
-    vi.unmock('../src/bin/index');
+    vi.doUnmock('../src/index');
+    vi.doUnmock('../src/bin/index');
 });
 
 describe('entrypoint modules', () => {
@@ -22,6 +22,8 @@ describe('entrypoint modules', () => {
             'script.js',
             'dotenv_config_path=./env/.env',
             'dotenv_config_defaults=./env/.env.defaults',
+            'dotenv_config_error_on_missing=true',
+            'dotenv_config_silent=false',
             'not_dotenv_arg=value',
         ];
 
@@ -31,6 +33,8 @@ describe('entrypoint modules', () => {
         expect(configMock).toHaveBeenCalledWith({
             path: './env/.env',
             defaults: './env/.env.defaults',
+            errorOnMissing: true,
+            silent: false,
         });
     });
 
